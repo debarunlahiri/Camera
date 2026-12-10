@@ -58,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -69,6 +70,7 @@ import com.lambrk.camera.config.MediaPolicyStore
 import com.lambrk.camera.data.MediaItem
 import com.lambrk.camera.data.MediaStorage
 import com.lambrk.camera.data.UploadProgress
+import com.lambrk.camera.worker.UploadControl
 import com.lambrk.camera.worker.UploadWorker
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -106,6 +108,43 @@ fun GalleryScreen(onBack: () -> Unit) {
         }
     }
 
+    /** Queue photos for upload (works offline) and tell the user what will happen. */
+    fun startUpload(chosen: List<MediaItem>) {
+        val allowed = chosen.filter { policy.canUpload(it) }
+        val skipped = chosen.size - allowed.size
+        if (allowed.isNotEmpty()) UploadWorker.enqueue(context, allowed.map { it.name })
+        scope.launch {
+            val readiness = if (allowed.isNotEmpty()) NetworkChecker.readiness(context) else null
+            val message = buildString {
+                readiness?.let { append(it.message) }
+                if (skipped > 0) {
+                    if (isNotEmpty()) append("\n\n")
+                    append(
+                        if (skipped == 1) "1 item was skipped because this type can't be uploaded right now."
+                        else "$skipped items were skipped because this type can't be uploaded right now."
+                    )
+                }
+            }
+            dialog = when {
+                readiness == null -> DialogInfo(DialogKind.WARNING, "Nothing to upload", message)
+                readiness.canUploadNow -> DialogInfo(
+                    DialogKind.SUCCESS, "Upload started", message, iconRes = R.drawable.ic_upload
+                )
+                else -> DialogInfo(DialogKind.WARNING, "Queued for upload", message)
+            }
+        }
+    }
+
+    // Photos not yet sent and not already waiting, and how many are on their way.
+    val readyToUpload = media.filter { it.name !in uploaded && it.name !in queued && policy.canUpload(it) }
+    val uploadingCount = media.count { it.name in queued }
+    val barMode = when {
+        selecting -> BarMode.SELECT
+        uploadingCount > 0 -> BarMode.UPLOADING
+        readyToUpload.isNotEmpty() -> BarMode.READY
+        else -> BarMode.NONE
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -123,12 +162,56 @@ fun GalleryScreen(onBack: () -> Unit) {
             )
         },
         bottomBar = {
-            AnimatedVisibility(
-                visible = selecting,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut()
-            ) {
-                Surface(tonalElevation = 3.dp) {
+            AnimatedContent(
+                targetState = barMode,
+                transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { it } + fadeOut()) },
+                label = "bottomBar"
+            ) { mode ->
+                when (mode) {
+                BarMode.NONE -> Box(Modifier.fillMaxWidth())
+                BarMode.READY -> Surface(tonalElevation = 3.dp) {
+                    Button(
+                        onClick = { startUpload(readyToUpload) },
+                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp)
+                    ) {
+                        Icon(painterResource(R.drawable.ic_upload), null, Modifier.size(18.dp))
+                        Text("  Upload all (${readyToUpload.size})")
+                    }
+                }
+                BarMode.UPLOADING -> Surface(tonalElevation = 3.dp) {
+                    val current = progress.values.firstOrNull()
+                    Row(
+                        Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (current != null) "Uploading · $uploadingCount left · ${(current * 100).toInt()}%"
+                                else "Waiting to upload · $uploadingCount left",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            if (current != null) LinearProgressIndicator(
+                                progress = { current }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                            ) else LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+                        }
+                        OutlinedButton(onClick = {
+                            dialog = DialogInfo(
+                                kind = DialogKind.WARNING,
+                                title = "Cancel all uploads?",
+                                message = "Photos that haven't been sent yet will stay on this phone. You can upload them again later.",
+                                confirmLabel = "Cancel uploads",
+                                dismissLabel = "Keep uploading",
+                                iconRes = R.drawable.ic_close,
+                                onConfirm = { UploadControl.cancelAll(context) }
+                            )
+                        }) {
+                            Icon(painterResource(R.drawable.ic_close), null, Modifier.size(18.dp))
+                            Text("  Cancel all")
+                        }
+                    }
+                }
+                BarMode.SELECT -> Surface(tonalElevation = 3.dp) {
                     Row(
                         Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -152,37 +235,14 @@ fun GalleryScreen(onBack: () -> Unit) {
                             Text("  Delete")
                         }
                         Button(modifier = Modifier.weight(1f), onClick = {
-                            val chosen = media.filter { it.name in selected }
-                            val allowed = chosen.filter { policy.canUpload(it) }
-                            val skipped = chosen.size - allowed.size
-                            // Always queue (works offline); then tell the user what will happen.
-                            if (allowed.isNotEmpty()) UploadWorker.enqueue(context, allowed.map { it.name })
-                            scope.launch {
-                                val readiness = if (allowed.isNotEmpty()) NetworkChecker.readiness(context) else null
-                                val message = buildString {
-                                    readiness?.let { append(it.message) }
-                                    if (skipped > 0) {
-                                        if (isNotEmpty()) append("\n\n")
-                                        append(
-                                            if (skipped == 1) "1 item was skipped because this type can't be uploaded right now."
-                                            else "$skipped items were skipped because this type can't be uploaded right now."
-                                        )
-                                    }
-                                }
-                                dialog = when {
-                                    readiness == null -> DialogInfo(DialogKind.WARNING, "Nothing to upload", message)
-                                    readiness.canUploadNow -> DialogInfo(
-                                        DialogKind.SUCCESS, "Upload started", message, iconRes = R.drawable.ic_upload
-                                    )
-                                    else -> DialogInfo(DialogKind.WARNING, "Queued for upload", message)
-                                }
-                            }
+                            startUpload(media.filter { it.name in selected })
                             selected = emptySet()
                         }) {
                             Icon(painterResource(R.drawable.ic_upload), null, Modifier.size(18.dp))
                             Text("  Upload (${selected.size})")
                         }
                     }
+                }
                 }
             }
         }
@@ -244,11 +304,41 @@ fun GalleryScreen(onBack: () -> Unit) {
                                 label = "uploadStatus"
                             ) { st -> StatusBadge(st, progress[item.name]) }
                             progress[item.name]?.let { p ->
+                                // Big per-file percentage in the middle of the thumbnail while it uploads.
+                                Box(
+                                    Modifier.align(Alignment.Center).size(52.dp).clip(CircleShape)
+                                        .background(Color(0x99000000)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        progress = { p },
+                                        modifier = Modifier.fillMaxSize().padding(3.dp),
+                                        color = Color(0xFF4CAF50), trackColor = Color(0x33FFFFFF),
+                                        strokeWidth = 3.dp
+                                    )
+                                    Text(
+                                        "${(p * 100).toInt()}%",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 LinearProgressIndicator(
                                     progress = { p },
                                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
                                     color = Color(0xFF4CAF50), trackColor = Color(0x66000000)
                                 )
+                            }
+                            if (status == UploadStatus.QUEUED && !selecting) {
+                                // Cancel just this photo (stops it even mid-upload).
+                                Box(
+                                    Modifier.align(Alignment.TopEnd).padding(4.dp).size(28.dp).clip(CircleShape)
+                                        .background(Color(0xAA000000))
+                                        .combinedClickable(onClick = { UploadControl.cancel(context, item.name) }),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(painterResource(R.drawable.ic_close), "Cancel upload", Modifier.size(16.dp), tint = Color.White)
+                                }
                             }
                             if (selecting) {
                                 if (isSelected) Box(Modifier.fillMaxSize().background(Color(0x553366FF)))
@@ -282,6 +372,8 @@ fun GalleryScreen(onBack: () -> Unit) {
 }
 
 private enum class UploadStatus { NONE, QUEUED, UPLOADED }
+
+private enum class BarMode { NONE, READY, UPLOADING, SELECT }
 
 /** Queued = spinning progress while waiting/uploading; Uploaded = green check that pops in. */
 @Composable

@@ -154,8 +154,13 @@ fun CameraScreen(onOpenGallery: () -> Unit, onOpenSettings: () -> Unit) {
     }
     LaunchedEffect(Unit) {
         if (!hasCamera) permissionLauncher.launch(
-            arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-        )
+            startupPermissions()
+        ) else if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            !granted(Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            // Camera already allowed (e.g. existing install): still ask for upload-progress notifications.
+            permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
     }
 
     var videoMode by remember { mutableStateOf(false) }
@@ -313,7 +318,7 @@ fun CameraScreen(onOpenGallery: () -> Unit, onOpenSettings: () -> Unit) {
             ) {
                 Text("Camera permission is required", color = Color.White)
                 Button(onClick = {
-                    permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+                    permissionLauncher.launch(startupPermissions())
                 }, modifier = Modifier.padding(16.dp)) { Text("Grant permission") }
                 TextButton(onClick = onOpenGallery) { Text("Open gallery") }
             }
@@ -481,3 +486,10 @@ private fun PulseRing() {
             .border(3.dp, Color.Red, CircleShape)
     )
 }
+
+/** Camera + mic, plus notifications on Android 13+ (upload progress and Chucker). */
+private fun startupPermissions(): Array<String> = buildList {
+    add(Manifest.permission.CAMERA)
+    add(Manifest.permission.RECORD_AUDIO)
+    if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+}.toTypedArray()

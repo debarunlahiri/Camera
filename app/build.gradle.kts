@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.lambrk.camera"
-        minSdk = 21 // Android 5.0
+        minSdk = 23 // Android 6.0 (required by current AndroidX libs pulled in by Chucker 4.3.x)
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
@@ -52,6 +52,10 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.okhttp)
+    // Chucker: in-app HTTP inspector in debug builds only; release gets the empty no-op version.
+    debugImplementation(libs.chucker)
+    releaseImplementation(libs.chucker.noop)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

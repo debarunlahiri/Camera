@@ -62,6 +62,12 @@ object MediaStorage {
     }
 
     @Synchronized
+    fun clearQueued(c: Context) {
+        prefs(c).edit().putStringSet(KEY_QUEUED, emptySet()).apply()
+        notifyChanged()
+    }
+
+    @Synchronized
     fun markUploaded(c: Context, name: String) {
         prefs(c).edit()
             .putStringSet(KEY_UPLOADED, uploaded(c) + name)

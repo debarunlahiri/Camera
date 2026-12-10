@@ -3,6 +3,8 @@ package com.lambrk.camera.ui.settings
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import com.chuckerteam.chucker.api.Chucker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -95,7 +97,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 singleLine = true,
                 label = { Text("Server address") },
                 placeholder = { Text(AppConfig.DEFAULT_SERVER_URL) },
-                supportingText = { Text("Panel inspection backend, e.g. http://192.168.1.10:8000") },
+                supportingText = { Text("Address of the inspection server. Ask your administrator if unsure.") },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             )
             InfoRow("Account ID", AppConfig.ACCOUNT_ID)
@@ -121,6 +123,24 @@ fun SettingsScreen(onBack: () -> Unit) {
             InfoRow("Photos and videos", "${media.size}")
             InfoRow("Space used", Formatter.formatFileSize(context, usedBytes))
             InfoRow("Maximum per upload", "${MediaStorage.MAX_SELECTION} items")
+
+            if (Chucker.isOp) { // debug builds only; the release no-op hides this
+                Section("Developer")
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { context.startActivity(Chucker.getLaunchIntent(context)) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Network inspector (Chucker)", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "See every upload request and the server's OK/NG response",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             Section("About")
             InfoRow("Version", "1.0")

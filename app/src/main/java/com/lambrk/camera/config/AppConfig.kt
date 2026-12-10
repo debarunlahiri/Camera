@@ -2,7 +2,7 @@ package com.lambrk.camera.config
 
 object AppConfig {
     // Default backend address (camera-backend Django server). Can be changed in Settings → Server.
-    const val DEFAULT_SERVER_URL = "http://192.168.1.100:8000"
+    const val DEFAULT_SERVER_URL = "http://192.168.0.135:8000"
     // Account the images are filed under on the backend (sent as X-Account-Id).
     const val ACCOUNT_ID = "9205225428"
     private const val UPLOAD_PATH = "/api/upload/"

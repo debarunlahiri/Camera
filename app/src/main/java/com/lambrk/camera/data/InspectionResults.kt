@@ -43,8 +43,8 @@ object InspectionResults {
 
     /** Parses the /api/upload/ JSON response and records each result. */
     @Synchronized
-    fun recordResponse(context: Context, body: String) {
-        val results = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull() ?: return
+    fun recordResponse(context: Context, body: String): List<InspectionResult> {
+        val results = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull() ?: return emptyList()
         val now = System.currentTimeMillis()
         val added = (0 until results.length()).map { i ->
             val o = results.getJSONObject(i)
@@ -61,6 +61,7 @@ object InspectionResults {
                 .put("panels", it.panelCount).put("id", it.serverId).put("at", it.uploadedAt))
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+        return added
     }
 
     fun clear(context: Context) {
