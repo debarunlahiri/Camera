@@ -4,6 +4,7 @@ import android.content.Context
 import com.lambrk.camera.config.AppConfig
 import com.lambrk.camera.config.MediaPolicyStore
 import com.lambrk.camera.data.AppSettings
+import com.lambrk.camera.data.InspectionResults
 import com.lambrk.camera.data.MediaItem
 import com.lambrk.camera.data.MediaStorage
 import com.lambrk.camera.data.UploadProgress
@@ -59,7 +60,7 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
     private fun upload(file: File) {
         val boundary = "----cam${UUID.randomUUID()}"
         val mime = if (file.extension.equals("mp4", true)) "video/mp4" else "image/jpeg"
-        val conn = URL(AppConfig.UPLOAD_URL).openConnection() as HttpURLConnection
+        val conn = URL(AppConfig.uploadUrl()).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.doOutput = true
@@ -67,7 +68,13 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             conn.readTimeout = 60_000
             conn.setChunkedStreamingMode(64 * 1024)
             conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("X-Account-Id", AppConfig.ACCOUNT_ID)
             conn.outputStream.use { out ->
+                out.write(
+                    ("--$boundary\r\nContent-Disposition: form-data; name=\"account_id\"\r\n\r\n" +
+                        "${AppConfig.ACCOUNT_ID}\r\n").toByteArray()
+                )
                 out.write(
                     ("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; " +
                         "filename=\"${file.name}\"\r\nContent-Type: $mime\r\n\r\n").toByteArray()
@@ -93,6 +100,9 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                 out.write("\r\n--$boundary--\r\n".toByteArray())
             }
             if (conn.responseCode !in 200..299) throw IOException("HTTP ${conn.responseCode}")
+            // Backend replies with the panel inspection verdict (OK / NG) for this photo.
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            InspectionResults.recordResponse(applicationContext, body)
         } finally {
             UploadProgress.clear(file.name)
             conn.disconnect()

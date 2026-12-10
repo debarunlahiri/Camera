@@ -34,7 +34,7 @@ object NetworkChecker {
     /** True when a TCP connection to the upload server can be opened. Call off the main thread. */
     suspend fun isServerReachable(): Boolean = withContext(Dispatchers.IO) {
         try {
-            val url = URL(AppConfig.UPLOAD_URL)
+            val url = URL(AppConfig.uploadUrl())
             val port = if (url.port != -1) url.port else url.defaultPort
             Socket().use { it.connect(InetSocketAddress(url.host, port), 4_000) }
             true
